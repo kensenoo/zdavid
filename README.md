@@ -1,14 +1,16 @@
-# zdavid — Bitget 加密货币交易研究工具
+# zdavid — 多交易所加密货币交易研究工具
 
-一个面向普通用户和开发者的 Python 加密货币交易研究项目，提供 Bitget 行情读取、账户连通性检查、风险限制、TradingView 模拟信号接收和 Telegram 通知。
+一个面向普通用户和开发者的 Python 加密货币交易研究项目，当前提供 Bitget、Binance、OKX 与 Kraken 公开行情，Bitget/Binance 只读账户检查，以及风险限制、TradingView 模拟信号接收和 Telegram 通知。
 
 > [!IMPORTANT]
 > 本项目默认且强制运行在模拟模式，不承诺盈利，也不构成投资建议。加密货币价格波动剧烈，请勿使用生活必需资金、借款或未经验证的策略进行交易。
 
+当前研究版本：**v1.3**。OKX、Binance 是主行情与策略评估场所，Bitget、Kraken 是参考价格源。最新的半年 GitHub 项目复核见 [GitHub 加密货币交易项目调研](docs/GitHub加密货币交易项目-2026-07-30.md)。
+
 ## 项目特点
 
-- 📈 读取 BTC/USDT、ETH/USDT 等 Bitget 现货行情
-- ⚡ 订阅 Bitget WebSocket 实时价格
+- 📈 同时读取 Bitget、Binance、OKX、Kraken 现货行情
+- ⚡ 订阅 Bitget、Binance WebSocket 实时价格
 - 🔐 使用本地环境变量保存 API 凭证
 - 👀 只读检查账户信息、资产和 API 权限
 - 🛡️ 检查手续费覆盖、单币风险和组合风险
@@ -20,7 +22,7 @@
 ## 工作流程
 
 ```text
-Bitget 行情 / TradingView 信号
+Bitget、Binance、OKX、Kraken 行情 / TradingView 信号
               │
               ▼
         输入验证与风险检查
@@ -73,7 +75,9 @@ cp .env.example .env
 python -m bot.main
 ```
 
-默认配置只读取公开行情并输出风险检查结果，不需要 Bitget API Key。
+默认配置读取四家交易所的公开行情并输出风险检查结果，不需要交易所 API Key。某个交易所暂时不可达时，其他数据源仍会继续运行。
+
+输出中的 `role=primary` 表示 OKX、Binance，`role=reference` 表示 Bitget、Kraken。主场所不可用时只报告故障，不会自动把参考交易所升级为真实执行场所。
 
 ## 常用配置
 
@@ -82,6 +86,8 @@ python -m bot.main
 | 配置项 | 默认值 | 用途 |
 | --- | --- | --- |
 | `PAPER_MODE` | `true` | 强制模拟模式；主程序拒绝关闭 |
+| `EXCHANGES` | `okx,binance,bitget,kraken` | 行情来源及读取优先级 |
+| `PRIMARY_EXCHANGES` | `okx,binance` | 主行情与策略评估场所 |
 | `SYMBOLS` | `BTCUSDT,ETHUSDT` | 关注的现货币对 |
 | `TAKER_FEE_BPS` | `10` | 单边预估手续费，单位为基点 |
 | `MAX_SYMBOL_RISK_PCT` | `0.05` | 单个币种风险上限 |
@@ -89,6 +95,8 @@ python -m bot.main
 | `STREAM_TICKERS` | `false` | 订阅公开实时行情 |
 | `TEST_PRIVATE_API` | `false` | 测试私有 REST 签名和账户权限 |
 | `STREAM_ACCOUNT` | `false` | 订阅账户资产变化 |
+| `BINANCE_TEST_PRIVATE_API` | `false` | 测试 Binance 只读账户接口 |
+| `BINANCE_STREAM_TICKERS` | `false` | 订阅 Binance 公开实时行情 |
 | `RUN_TRADINGVIEW_WEBHOOK` | `false` | 启动模拟信号 Webhook |
 | `TELEGRAM_ENABLED` | `false` | 发送 Telegram 模拟提醒 |
 
@@ -115,6 +123,16 @@ BITGET_API_PASSPHRASE=your_passphrase
 ```
 
 建议使用独立 API Key、绑定 IP 白名单并关闭提现权限。首次接入应仅授予读取权限。
+
+Binance 使用独立的本地配置：
+
+```dotenv
+BINANCE_TEST_PRIVATE_API=true
+BINANCE_API_KEY=your_key
+BINANCE_API_SECRET=your_secret
+```
+
+Binance 客户端只实现账户读取，没有下单、撤单、划转或提现方法。首次创建 Key 时不要开启现货交易和提现权限。
 
 ### TradingView 模拟信号
 
@@ -163,6 +181,9 @@ python -m pytest -q
 zdavid/
 ├── bot/
 │   ├── bitget.py          # Bitget REST、WebSocket 与订单数据校验
+│   ├── binance.py         # Binance 公开行情与只读账户连接
+│   ├── okx.py             # OKX 公开现货行情
+│   ├── kraken.py          # Kraken 公开现货行情
 │   ├── main.py            # 程序入口
 │   ├── risk.py            # 手续费与风险限制
 │   ├── telegram.py        # 只出站 Telegram 通知
@@ -189,6 +210,9 @@ zdavid/
 ## 开发路线
 
 - [x] Bitget 公开行情读取
+- [x] Binance 公开行情与只读账户连接
+- [x] OKX、Kraken 公开行情连接
+- [x] OKX、Binance 主场所优先级
 - [x] 私有 REST 签名与只读账户检查
 - [x] 公开行情和账户 WebSocket
 - [x] 基础风险限制
@@ -199,6 +223,8 @@ zdavid/
 - [ ] 模拟撮合与交易日志
 - [ ] 最大回撤和连续亏损熔断
 - [ ] CI 自动测试与安全扫描
+- [ ] OKX 只读账户权限检查
+- [ ] 分交易所手续费、滑点和最小订单规则
 
 ## 参与贡献
 
