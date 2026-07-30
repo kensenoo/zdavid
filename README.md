@@ -1,0 +1,213 @@
+# zdavid — Bitget 加密货币交易研究工具
+
+一个面向普通用户和开发者的 Python 加密货币交易研究项目，提供 Bitget 行情读取、账户连通性检查、风险限制、TradingView 模拟信号接收和 Telegram 通知。
+
+> [!IMPORTANT]
+> 本项目默认且强制运行在模拟模式，不承诺盈利，也不构成投资建议。加密货币价格波动剧烈，请勿使用生活必需资金、借款或未经验证的策略进行交易。
+
+## 项目特点
+
+- 📈 读取 BTC/USDT、ETH/USDT 等 Bitget 现货行情
+- ⚡ 订阅 Bitget WebSocket 实时价格
+- 🔐 使用本地环境变量保存 API 凭证
+- 👀 只读检查账户信息、资产和 API 权限
+- 🛡️ 检查手续费覆盖、单币风险和组合风险
+- 🔔 接收 TradingView Webhook 模拟信号
+- ✈️ 通过 Telegram 发送只出站提醒
+- 🧪 提供签名、风控、Webhook 和通知测试
+- ⛔ 默认不会自动提交订单、划转资金或提现
+
+## 工作流程
+
+```text
+Bitget 行情 / TradingView 信号
+              │
+              ▼
+        输入验证与风险检查
+              │
+              ▼
+        模拟记录与 Telegram 提醒
+              │
+              ▼
+          等待人工审查
+```
+
+项目包含一个需要调用方显式传入确认参数的 Bitget 现货下单方法，但主程序、Webhook 和后台流程均不会调用它。它不是无人值守的自动交易机器人。
+
+## 快速开始
+
+### 1. 获取代码
+
+```bash
+git clone https://github.com/kensenoo/zdavid.git
+cd zdavid
+```
+
+### 2. 创建独立环境
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Windows PowerShell 用户使用：
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+### 3. 创建本地配置
+
+```bash
+cp .env.example .env
+```
+
+`.env` 已被 Git 忽略。不要把 API Key、Secret、Passphrase、Telegram Token 或 Webhook Secret 提交到仓库、聊天、截图和日志中。
+
+### 4. 运行
+
+```bash
+python -m bot.main
+```
+
+默认配置只读取公开行情并输出风险检查结果，不需要 Bitget API Key。
+
+## 常用配置
+
+在本机 `.env` 中修改：
+
+| 配置项 | 默认值 | 用途 |
+| --- | --- | --- |
+| `PAPER_MODE` | `true` | 强制模拟模式；主程序拒绝关闭 |
+| `SYMBOLS` | `BTCUSDT,ETHUSDT` | 关注的现货币对 |
+| `TAKER_FEE_BPS` | `10` | 单边预估手续费，单位为基点 |
+| `MAX_SYMBOL_RISK_PCT` | `0.05` | 单个币种风险上限 |
+| `MAX_TOTAL_RISK_PCT` | `0.10` | 组合风险上限 |
+| `STREAM_TICKERS` | `false` | 订阅公开实时行情 |
+| `TEST_PRIVATE_API` | `false` | 测试私有 REST 签名和账户权限 |
+| `STREAM_ACCOUNT` | `false` | 订阅账户资产变化 |
+| `RUN_TRADINGVIEW_WEBHOOK` | `false` | 启动模拟信号 Webhook |
+| `TELEGRAM_ENABLED` | `false` | 发送 Telegram 模拟提醒 |
+
+## 使用场景
+
+### 公开实时行情
+
+```dotenv
+STREAM_TICKERS=true
+SYMBOLS=BTCUSDT,ETHUSDT
+```
+
+公开行情不需要账户凭证。
+
+### 只读账户连通性
+
+将以下内容仅写入本机 `.env`：
+
+```dotenv
+TEST_PRIVATE_API=true
+BITGET_API_KEY=your_key
+BITGET_API_SECRET=your_secret
+BITGET_API_PASSPHRASE=your_passphrase
+```
+
+建议使用独立 API Key、绑定 IP 白名单并关闭提现权限。首次接入应仅授予读取权限。
+
+### TradingView 模拟信号
+
+```dotenv
+RUN_TRADINGVIEW_WEBHOOK=true
+TRADINGVIEW_WEBHOOK_SECRET=replace_with_a_long_random_value
+```
+
+程序在 `POST /tradingview` 接收 JSON：
+
+```json
+{
+  "secret": "replace_with_a_long_random_value",
+  "id": "btc-1h-001",
+  "action": "buy",
+  "symbol": "BTCUSDT",
+  "price": "{{close}}",
+  "timeframe": "1h"
+}
+```
+
+Webhook 只验证并记录模拟信号，不会下单。若需接收 TradingView 的公网请求，请使用受保护的 HTTPS 部署，并限制请求来源和访问频率。
+
+### Telegram 提醒
+
+```dotenv
+TELEGRAM_ENABLED=true
+TELEGRAM_BOT_TOKEN=your_bot_token
+TELEGRAM_CHAT_ID=your_chat_id
+```
+
+Telegram 模块只发送提醒，不读取消息、不接受交易命令。
+
+## 测试
+
+```bash
+python -m pip install pytest
+python -m pytest -q
+```
+
+测试不需要真实 API Key，也不会发起真实交易。
+
+## 目录结构
+
+```text
+zdavid/
+├── bot/
+│   ├── bitget.py          # Bitget REST、WebSocket 与订单数据校验
+│   ├── main.py            # 程序入口
+│   ├── risk.py            # 手续费与风险限制
+│   ├── telegram.py        # 只出站 Telegram 通知
+│   └── tradingview.py     # 模拟信号 Webhook
+├── docs/
+│   └── 加密货币交易技能-对话导入.md
+├── tests/
+├── .env.example
+├── requirements.txt
+└── README.md
+```
+
+## 安全原则
+
+- 不承诺收益、胜率或固定回报。
+- 默认只研究和模拟，不自动执行真实交易。
+- 不在仓库中保存任何账户凭证。
+- API Key 必须关闭提现权限，并优先使用只读权限和 IP 白名单。
+- 在手续费、滑点和样本外回测未经验证前，不将策略用于实盘。
+- 任何真实交易都必须由用户在操作时明确确认。
+
+详细研究架构与第三方 Skill 审查记录见 [加密货币交易技能：对话导入](docs/加密货币交易技能-对话导入.md)。
+
+## 开发路线
+
+- [x] Bitget 公开行情读取
+- [x] 私有 REST 签名与只读账户检查
+- [x] 公开行情和账户 WebSocket
+- [x] 基础风险限制
+- [x] TradingView 模拟 Webhook
+- [x] Telegram 模拟提醒
+- [ ] 历史 K 线缓存和数据校验
+- [ ] 含手续费、滑点的回测引擎
+- [ ] 模拟撮合与交易日志
+- [ ] 最大回撤和连续亏损熔断
+- [ ] CI 自动测试与安全扫描
+
+## 参与贡献
+
+欢迎提交 Issue 或 Pull Request。新增策略或交易功能时，请同时提供：
+
+- 可复现的数据区间和来源
+- 完整的入场、退出和无交易规则
+- 手续费与滑点假设
+- 样本外测试结果
+- 风险限制与失败处理
+
+请勿提交 API Key、账户截图、钱包私钥或任何真实资金信息。
