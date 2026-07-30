@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > 本项目默认且强制运行在模拟模式，不承诺盈利，也不构成投资建议。加密货币价格波动剧烈，请勿使用生活必需资金、借款或未经验证的策略进行交易。
 
-当前研究版本：**v1.4（PAPER_ONLY）**。OKX、Binance 是主行情与模拟撮合规则来源，Bitget、Kraken 是参考价格源。当前版本可以执行带持久化账本的模拟交易，但不具备实盘准入资格。风险结论见 [模拟交易版本 v1.4](docs/模拟交易版本-v1.4.md)。
+当前研究版本：**v1.5（PAPER_ONLY）**。OKX、Binance 是主行情与模拟撮合规则来源，Bitget、Kraken 是参考价格源。当前版本可以执行带持久化账本的模拟交易，并通过 CCXT 读取公开历史 K 线；不具备实盘准入资格。风险结论见 [GitHub 高星项目复核 v1.5](docs/GitHub高星加密交易项目复核-v1.5.md)。
 
 ## 项目特点
 
@@ -18,6 +18,7 @@
 - ✈️ 通过 Telegram 发送只出站提醒
 - 🧪 提供签名、风控、Webhook 和通知测试
 - 🧾 提供手续费、滑点、止损仓位控制和持久化模拟账本
+- 🕯️ 通过 CCXT 读取四家交易所公开历史 K 线，供回测和模拟信号使用
 - 🧯 连续 5 次亏损或月回撤 10% 后冻结新开仓 7 天
 - ⛔ 默认不会自动提交订单、划转资金或提现
 
@@ -112,6 +113,18 @@ python -m bot.paper_cli check-stops
 ```
 
 `check-stops` 是一次性检查，不是常驻进程。接入定时运行前，应先完成断线恢复、行情时效和重复执行测试。
+
+读取公开历史 K 线（不传递 API Key，也不会读取账户或提交订单）：
+
+```bash
+python -m bot.paper_cli history \
+  --exchange okx \
+  --symbol BTCUSDT \
+  --timeframe 1h \
+  --limit 200
+```
+
+历史数据是后续回测的输入，不代表策略已经通过样本外验证。
 
 状态保存在 `.paper/account-state.json`，逐笔成交追加到 `.paper/trade-ledger.jsonl`；该目录已被 Git 忽略。
 
@@ -222,6 +235,7 @@ zdavid/
 ├── bot/
 │   ├── bitget.py          # Bitget REST、WebSocket 与订单数据校验
 │   ├── binance.py         # Binance 公开行情与只读账户连接
+│   ├── ccxt_public.py     # 公开 OHLCV 历史数据（无账户、无下单）
 │   ├── okx.py             # OKX 公开现货行情
 │   ├── kraken.py          # Kraken 公开现货行情
 │   ├── main.py            # 程序入口
@@ -268,6 +282,7 @@ zdavid/
 - [x] Telegram 模拟提醒
 - [x] 风险定仓、模拟撮合与持久化交易日志
 - [x] 最大回撤和连续亏损熔断
+- [x] 公开历史 K 线读取（CCXT，未缓存）
 - [ ] 历史 K 线缓存和数据校验
 - [ ] 含手续费、滑点的回测引擎
 - [ ] 时间顺序样本外和走步测试

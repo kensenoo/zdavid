@@ -6,6 +6,7 @@ import uuid
 
 from dotenv import load_dotenv
 
+from bot.ccxt_public import CcxtPublicDataClient, PublicMarketDataError
 from bot.paper_engine import build_paper_engine_from_env
 from bot.tradingview import TradingViewSignal
 
@@ -20,6 +21,14 @@ def build_parser() -> argparse.ArgumentParser:
         "check-stops",
         help="Check open positions once and simulate triggered stop exits",
     )
+    history = subparsers.add_parser(
+        "history",
+        help="Read public spot OHLCV for research and paper-trading inputs",
+    )
+    history.add_argument("--exchange", required=True, choices=("okx", "binance", "bitget", "kraken"))
+    history.add_argument("--symbol", required=True, choices=("BTCUSDT", "ETHUSDT"))
+    history.add_argument("--timeframe", default="1h", choices=("1m", "5m", "15m", "1h", "4h", "1d"))
+    history.add_argument("--limit", type=int, default=200)
 
     for action in ("buy", "sell"):
         command = subparsers.add_parser(action, help=f"Create one paper {action} fill")
@@ -45,6 +54,27 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     load_dotenv()
     args = build_parser().parse_args()
+    if args.command == "history":
+        client = CcxtPublicDataClient(args.exchange)
+        try:
+            candles = client.fetch_ohlcv(args.symbol, args.timeframe, args.limit)
+        except PublicMarketDataError as error:
+            raise SystemExit(f"公开行情暂时不可用：{error}") from error
+        print(
+            json.dumps(
+                {
+                    "mode": "paper_only",
+                    "source": "ccxt_public_ohlcv",
+                    "exchange": args.exchange,
+                    "symbol": args.symbol,
+                    "timeframe": args.timeframe,
+                    "candles": candles,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
     engine = build_paper_engine_from_env()
     if args.command == "status":
         print(json.dumps(engine.broker.snapshot(), ensure_ascii=False, indent=2))
