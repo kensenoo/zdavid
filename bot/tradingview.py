@@ -18,6 +18,7 @@ class TradingViewSignal:
     price: str | None
     timeframe: str | None
     alert_id: str | None
+    stop_price: str | None = None
 
 
 def parse_signal(payload: dict[str, Any], expected_secret: str) -> TradingViewSignal:
@@ -38,6 +39,11 @@ def parse_signal(payload: dict[str, Any], expected_secret: str) -> TradingViewSi
         action=action,
         symbol=symbol,
         price=str(payload["price"]) if payload.get("price") is not None else None,
+        stop_price=(
+            str(payload["stop_price"])
+            if payload.get("stop_price") is not None
+            else None
+        ),
         timeframe=str(payload["timeframe"]) if payload.get("timeframe") else None,
         alert_id=str(payload["id"]) if payload.get("id") else None,
     )
@@ -70,19 +76,25 @@ def make_handler(
             # Deliberately dry-run only. Never add an order call here without an
             # explicit human confirmation flow and independently enforced limits.
             print({
-                "tradingview_signal": "accepted",
+                "tradingview_signal": "validated",
                 "mode": "paper",
                 "action": signal.action,
                 "symbol": signal.symbol,
                 "price": signal.price,
+                "stop_price": signal.stop_price,
                 "timeframe": signal.timeframe,
                 "alert_id": signal.alert_id,
             }, flush=True)
             if on_signal is not None:
                 try:
                     on_signal(signal)
-                except Exception as error:  # Notification failure must not retry a market signal.
-                    print(f"TradingView notification failed: {error}", flush=True)
+                except Exception as error:
+                    print(f"TradingView paper signal rejected: {error}", flush=True)
+                    self.send_error(
+                        HTTPStatus.UNPROCESSABLE_ENTITY,
+                        "paper signal rejected",
+                    )
+                    return
             body = b'{"status":"accepted","mode":"paper"}'
             self.send_response(HTTPStatus.ACCEPTED)
             self.send_header("Content-Type", "application/json")

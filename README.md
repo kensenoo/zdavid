@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > 本项目默认且强制运行在模拟模式，不承诺盈利，也不构成投资建议。加密货币价格波动剧烈，请勿使用生活必需资金、借款或未经验证的策略进行交易。
 
-当前研究版本：**v1.3**。OKX、Binance 是主行情与策略评估场所，Bitget、Kraken 是参考价格源。最新的半年 GitHub 项目复核见 [GitHub 加密货币交易项目调研](docs/GitHub加密货币交易项目-2026-07-30.md)。
+当前研究版本：**v1.4（PAPER_ONLY）**。OKX、Binance 是主行情与模拟撮合规则来源，Bitget、Kraken 是参考价格源。当前版本可以执行带持久化账本的模拟交易，但不具备实盘准入资格。风险结论见 [模拟交易版本 v1.4](docs/模拟交易版本-v1.4.md)。
 
 ## 项目特点
 
@@ -17,6 +17,8 @@
 - 🔔 接收 TradingView Webhook 模拟信号
 - ✈️ 通过 Telegram 发送只出站提醒
 - 🧪 提供签名、风控、Webhook 和通知测试
+- 🧾 提供手续费、滑点、止损仓位控制和持久化模拟账本
+- 🧯 连续 5 次亏损或月回撤 10% 后冻结新开仓 7 天
 - ⛔ 默认不会自动提交订单、划转资金或提现
 
 ## 工作流程
@@ -80,6 +82,39 @@ python -m bot.main
 
 输出中的 `role=primary` 表示 OKX、Binance，`role=reference` 表示 Bitget、Kraken。主场所不可用时只报告故障，不会自动把参考交易所升级为真实执行场所。
 
+### 5. 执行一笔模拟交易
+
+查看模拟账户：
+
+```bash
+python -m bot.paper_cli status
+```
+
+以 50,000 USDT 参考价模拟买入 BTC，并把 49,000 设为保护止损：
+
+```bash
+python -m bot.paper_cli buy \
+  --symbol BTCUSDT \
+  --price 50000 \
+  --stop-price 49000
+```
+
+程序根据止损距离、手续费、滑点和权益上限自动计算数量。模拟卖出全部持仓：
+
+```bash
+python -m bot.paper_cli sell --symbol BTCUSDT --price 51000
+```
+
+检查一次公开行情，并为已经触及止损价的模拟持仓执行退出：
+
+```bash
+python -m bot.paper_cli check-stops
+```
+
+`check-stops` 是一次性检查，不是常驻进程。接入定时运行前，应先完成断线恢复、行情时效和重复执行测试。
+
+状态保存在 `.paper/account-state.json`，逐笔成交追加到 `.paper/trade-ledger.jsonl`；该目录已被 Git 忽略。
+
 ## 常用配置
 
 在本机 `.env` 中修改：
@@ -99,6 +134,10 @@ python -m bot.main
 | `BINANCE_TEST_PRIVATE_API` | `false` | 测试 Binance 只读账户接口 |
 | `BINANCE_STREAM_TICKERS` | `false` | 订阅 Binance 公开实时行情 |
 | `RUN_TRADINGVIEW_WEBHOOK` | `false` | 启动模拟信号 Webhook |
+| `PAPER_EXECUTION_ENABLED` | `false` | 将合格 Webhook 信号写入模拟撮合账本 |
+| `PAPER_EXECUTION_EXCHANGE` | `okx` | 模拟撮合的规则与行情来源：`okx` 或 `binance` |
+| `PAPER_INITIAL_CASH_USDT` | `10000` | 首次创建模拟账户时的现金 |
+| `PAPER_SLIPPAGE_BPS` | `5` | 单边模拟滑点，单位为基点 |
 | `TELEGRAM_ENABLED` | `false` | 发送 Telegram 模拟提醒 |
 
 ## 使用场景
@@ -151,11 +190,12 @@ TRADINGVIEW_WEBHOOK_SECRET=replace_with_a_long_random_value
   "action": "buy",
   "symbol": "BTCUSDT",
   "price": "{{close}}",
+  "stop_price": "63000",
   "timeframe": "1h"
 }
 ```
 
-Webhook 只验证并记录模拟信号，不会下单。若需接收 TradingView 的公网请求，请使用受保护的 HTTPS 部署，并限制请求来源和访问频率。
+默认情况下 Webhook 只验证并记录模拟信号。只有同时设置 `PAPER_EXECUTION_ENABLED=true` 时，合格信号才会进入本地模拟账本；仍不会调用真实下单接口。买入信号必须提供唯一 `id` 和 `stop_price`。若需接收 TradingView 的公网请求，请使用受保护的 HTTPS 部署，并限制请求来源和访问频率。
 
 ### Telegram 提醒
 
@@ -185,6 +225,10 @@ zdavid/
 │   ├── okx.py             # OKX 公开现货行情
 │   ├── kraken.py          # Kraken 公开现货行情
 │   ├── main.py            # 程序入口
+│   ├── market_rules.py    # OKX/Binance 当前现货规则
+│   ├── paper.py           # 模拟撮合、持仓、账本与熔断
+│   ├── paper_cli.py       # 手动模拟交易入口
+│   ├── paper_engine.py    # TradingView 到模拟成交
 │   ├── risk.py            # 手续费与风险限制
 │   ├── telegram.py        # 只出站 Telegram 通知
 │   └── tradingview.py     # 模拟信号 Webhook
@@ -222,10 +266,11 @@ zdavid/
 - [x] 基础风险限制
 - [x] TradingView 模拟 Webhook
 - [x] Telegram 模拟提醒
+- [x] 风险定仓、模拟撮合与持久化交易日志
+- [x] 最大回撤和连续亏损熔断
 - [ ] 历史 K 线缓存和数据校验
 - [ ] 含手续费、滑点的回测引擎
-- [ ] 模拟撮合与交易日志
-- [ ] 最大回撤和连续亏损熔断
+- [ ] 时间顺序样本外和走步测试
 - [x] CI 自动测试
 - [ ] CI 安全扫描
 - [ ] OKX 只读账户权限检查

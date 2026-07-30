@@ -19,6 +19,7 @@ from bot.bitget import (
 from bot.risk import RiskLimits
 from bot.kraken import KrakenPublicClient
 from bot.okx import OkxPublicClient
+from bot.paper_engine import build_paper_engine_from_env
 from bot.telegram import TelegramNotifier
 from bot.tradingview import run_webhook_server
 
@@ -121,7 +122,27 @@ def main() -> None:
         notifier = None
         if os.getenv("TELEGRAM_ENABLED", "false").lower() == "true":
             notifier = TelegramNotifier.from_env()
-        run_webhook_server(notifier.notify_signal if notifier else None)
+        paper_engine = None
+        if os.getenv("PAPER_EXECUTION_ENABLED", "false").lower() == "true":
+            paper_engine = build_paper_engine_from_env()
+
+        def handle_signal(signal):
+            if paper_engine is not None:
+                fill = paper_engine.process_signal(signal)
+                print(fill.to_dict(), flush=True)
+                if notifier is not None:
+                    try:
+                        notifier.notify_paper_fill(fill)
+                    except Exception as error:
+                        print(f"Telegram paper-fill notification failed: {error}", flush=True)
+            elif notifier is not None:
+                try:
+                    notifier.notify_signal(signal)
+                except Exception as error:
+                    print(f"Telegram signal notification failed: {error}", flush=True)
+
+        callback = handle_signal if paper_engine is not None or notifier is not None else None
+        run_webhook_server(callback)
 
 
 if __name__ == "__main__":

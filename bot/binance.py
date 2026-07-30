@@ -31,6 +31,20 @@ class BinancePublicClient:
             raise RuntimeError(f"Binance market data error: {payload}")
         return {"symbol": payload["symbol"], "price": payload["price"]}
 
+    def exchange_info(self, symbol: str) -> dict:
+        """Return current public spot filters for one symbol."""
+        normalized = symbol.upper()
+        response = requests.get(
+            f"{self.base_url}/api/v3/exchangeInfo",
+            params={"symbol": normalized},
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not payload.get("symbols"):
+            raise RuntimeError(f"Binance exchange-info error: {payload}")
+        return payload
+
 
 @dataclass(frozen=True)
 class BinanceCredentials:
