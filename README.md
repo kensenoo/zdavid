@@ -45,20 +45,21 @@ git clone https://github.com/kensenoo/zdavid.git
 cd zdavid
 ```
 
-### 2. 创建独立环境
+### 2. 创建独立环境并验证
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+bash scripts/bootstrap.sh
 ```
 
-Windows PowerShell 用户使用：
+该脚本会在缺少时创建项目内的 `.venv`，按依赖清单安装运行和测试工具，然后自动运行测试。任务中发现新的可信项目依赖时，应将其写入依赖清单，不得只在本机临时安装或跳过验证。
+
+Windows PowerShell 用户可手动执行：
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
 ### 3. 创建本地配置
@@ -169,11 +170,10 @@ Telegram 模块只发送提醒，不读取消息、不接受交易命令。
 ## 测试
 
 ```bash
-python -m pip install pytest
-python -m pytest -q
+bash scripts/bootstrap.sh
 ```
 
-测试不需要真实 API Key，也不会发起真实交易。
+`pytest` 已记录在 `requirements-dev.txt`，GitHub Actions 会在每次推送和 Pull Request 时从清单安装依赖并运行测试。测试不需要真实 API Key，也不会发起真实交易。
 
 ## 目录结构
 
@@ -191,8 +191,12 @@ zdavid/
 ├── docs/
 │   └── 加密货币交易技能-对话导入.md
 ├── tests/
+├── .github/workflows/ci.yml
 ├── .env.example
+├── AGENTS.md
+├── requirements-dev.txt
 ├── requirements.txt
+├── scripts/bootstrap.sh
 └── README.md
 ```
 
@@ -222,7 +226,8 @@ zdavid/
 - [ ] 含手续费、滑点的回测引擎
 - [ ] 模拟撮合与交易日志
 - [ ] 最大回撤和连续亏损熔断
-- [ ] CI 自动测试与安全扫描
+- [x] CI 自动测试
+- [ ] CI 安全扫描
 - [ ] OKX 只读账户权限检查
 - [ ] 分交易所手续费、滑点和最小订单规则
 
