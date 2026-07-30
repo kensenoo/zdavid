@@ -17,6 +17,9 @@ ONE = Decimal("1")
 SUPPORTED_EXPOSURE_CAPS = {
     "BTCUSDT": Decimal("0.20"),
     "ETHUSDT": Decimal("0.15"),
+    "BNBUSDT": Decimal("0.05"),
+    "SOLUSDT": Decimal("0.05"),
+    "XRPUSDT": Decimal("0.05"),
 }
 
 
@@ -264,7 +267,8 @@ class PaperBroker:
             timestamp = ensure_utc(timestamp or utc_now())
             normalized = symbol.upper().replace("-", "")
             if normalized not in SUPPORTED_EXPOSURE_CAPS:
-                raise ValueError("paper trading is limited to BTCUSDT and ETHUSDT spot")
+                supported = ", ".join(sorted(SUPPORTED_EXPOSURE_CAPS))
+                raise ValueError(f"paper trading is limited to Spot pairs: {supported}")
             if rules.exchange != exchange or rules.symbol != normalized:
                 raise ValueError("market rules do not match the requested order")
             if normalized in self.positions:

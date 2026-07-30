@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > 本项目默认且强制运行在模拟模式，不承诺盈利，也不构成投资建议。加密货币价格波动剧烈，请勿使用生活必需资金、借款或未经验证的策略进行交易。
 
-当前研究版本：**v1.5（PAPER_ONLY）**。OKX、Binance 是主行情与模拟撮合规则来源，Bitget、Kraken 是参考价格源。当前版本可以执行带持久化账本的模拟交易，并通过 CCXT 读取公开历史 K 线；不具备实盘准入资格。风险结论见 [GitHub 高星项目复核 v1.5](docs/GitHub高星加密交易项目复核-v1.5.md)。
+当前研究版本：**v1.6（PAPER_ONLY）**。OKX、Binance 是主行情与模拟撮合规则来源，Bitget、Kraken 是参考价格源。当前版本可以执行带持久化账本的模拟交易，通过 CCXT 读取公开历史 K 线，并运行一个只使用 Binance 官方公开现货数据的 24 小时纸面实验；不具备实盘准入资格。方案与边界见 [Binance 24 小时纸面试运行方案 v1.6](docs/Binance24小时纸面试运行方案-v1.6.md)。
 
 ## 项目特点
 
@@ -19,6 +19,9 @@
 - 🧪 提供签名、风控、Webhook 和通知测试
 - 🧾 提供手续费、滑点、止损仓位控制和持久化模拟账本
 - 🕯️ 通过 CCXT 读取四家交易所公开历史 K 线，供回测和模拟信号使用
+- ⏱️ 支持 Binance 公开行情驱动的可恢复 24 小时纸面实验
+- 🩺 记录连接成功率、数据错误、重复 K 线和模拟成交生命周期
+- 🪙 实验观察 BTC、ETH、BNB、SOL、XRP，其他币种暴露上限为 5%
 - 🧯 连续 5 次亏损或月回撤 10% 后冻结新开仓 7 天
 - ⛔ 默认不会自动提交订单、划转资金或提现
 
@@ -37,7 +40,7 @@ Bitget、Binance、OKX、Kraken 行情 / TradingView 信号
           等待人工审查
 ```
 
-项目包含一个需要调用方显式传入确认参数的 Bitget 现货下单方法，但主程序、Webhook 和后台流程均不会调用它。它不是无人值守的自动交易机器人。
+项目包含一个需要调用方显式传入确认参数的 Bitget 现货下单方法，但主程序、Webhook、24 小时实验和后台流程均不会调用它。它不是无人值守的自动交易机器人。
 
 ## 快速开始
 
@@ -127,6 +130,53 @@ python -m bot.paper_cli history \
 历史数据是后续回测的输入，不代表策略已经通过样本外验证。
 
 状态保存在 `.paper/account-state.json`，逐笔成交追加到 `.paper/trade-ledger.jsonl`；该目录已被 Git 忽略。
+
+### 6. Binance 24 小时纸面实验
+
+先用短时冒烟测试验证当前机器的公开行情连接：
+
+```bash
+python -m bot.binance_experiment run \
+  --duration-seconds 60 \
+  --poll-seconds 15 \
+  --run-dir .paper/binance-smoke
+```
+
+正式运行 24 小时：
+
+```bash
+python -m bot.binance_experiment run \
+  --duration-seconds 86400 \
+  --poll-seconds 300 \
+  --run-dir .paper/binance-24h
+```
+
+查看状态和生成报告：
+
+```bash
+python -m bot.binance_experiment status
+python -m bot.binance_experiment report \
+  --output docs/Binance-24小时纸面试运行结果.md
+```
+
+实验只使用已经收盘的 5 分钟 K 线，每根 K 线只处理一次。默认观察 `BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT`，使用 5/20 均线趋势、0.1% 入场缓冲和 2% 保护止损。它计入模拟手续费与滑点，但 24 小时结果仍不足以证明长期盈利。
+
+## 产品支持边界
+
+| 产品 | 当前状态 | 原因 |
+| --- | --- | --- |
+| Binance 加密货币现货 | 纸面成交 | 官方公开行情，无需 API Key |
+| Binance Stocks / ETF | 仅记录接入缺口 | 官方已有 Stocks Trading API，但本轮尚未确认可复现的无密钥行情端点 |
+| Binance Square | 仅人工研究 | 官方开发者目录没有公开内容读取 API，不使用私有接口或登录 Cookie |
+| 保证金、合约、期权、跟单 | 排除 | 涉及杠杆、衍生品或自动跟随风险 |
+| 真实订单、划转、提现 | 禁止 | 项目保持 PAPER_ONLY |
+
+## 上游研究参考
+
+- [freqtrade/freqtrade](https://github.com/freqtrade/freqtrade)：借鉴可复现回测、时间顺序验证和偏差审查思路；不复制 GPL 代码。详见 [能力与维护评估](docs/Freqtrade能力维护与适用性评估-2026-07-30.md)。
+- [hummingbot/hummingbot](https://github.com/hummingbot/hummingbot)：借鉴连接健康检查、断线恢复和纸面订单生命周期思路；因当前安全复核未通过，不作为依赖安装。详见 [与 Freqtrade 对比](docs/Hummingbot能力维护与Freqtrade对比-2026-07-30.md)。
+
+两者都是研究来源，不是本仓库的子模块、打包依赖或代码副本。
 
 ## 常用配置
 
@@ -242,8 +292,10 @@ zdavid/
 │   ├── market_rules.py    # OKX/Binance 当前现货规则
 │   ├── paper.py           # 模拟撮合、持仓、账本与熔断
 │   ├── paper_cli.py       # 手动模拟交易入口
+│   ├── binance_experiment.py # Binance 24 小时纸面实验与报告
 │   ├── paper_engine.py    # TradingView 到模拟成交
 │   ├── risk.py            # 手续费与风险限制
+│   ├── strategy.py        # 仅使用已收盘 K 线的确定性趋势规则
 │   ├── telegram.py        # 只出站 Telegram 通知
 │   └── tradingview.py     # 模拟信号 Webhook
 ├── docs/

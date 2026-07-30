@@ -53,6 +53,20 @@ def test_risk_sized_buy_stays_inside_loss_and_exposure_caps(tmp_path):
     assert (tmp_path / "ledger.jsonl").read_text().count("\n") == 1
 
 
+def test_altcoin_exposure_is_capped_at_five_percent(tmp_path):
+    paper = broker(tmp_path)
+    paper.buy(
+        exchange="okx",
+        symbol="BNBUSDT",
+        market_price=Decimal("1000"),
+        stop_price=Decimal("980"),
+        rules=rules("BNBUSDT"),
+        alert_id="bnb-entry",
+    )
+    position = paper.positions["BNBUSDT"]
+    assert position.entry_price * position.quantity <= Decimal("500")
+
+
 def test_sell_includes_both_sides_of_fees_in_realized_pnl(tmp_path):
     paper = broker(tmp_path)
     opened = paper.buy(

@@ -11,9 +11,12 @@ from bot.paper_engine import build_paper_engine_from_env
 from bot.tradingview import TradingViewSignal
 
 
+PAPER_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Risk-gated BTC/ETH spot paper trading (never submits live orders)."
+        description="Risk-gated Spot paper trading (never submits live orders)."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("status", help="Show the persistent paper account")
@@ -26,13 +29,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Read public spot OHLCV for research and paper-trading inputs",
     )
     history.add_argument("--exchange", required=True, choices=("okx", "binance", "bitget", "kraken"))
-    history.add_argument("--symbol", required=True, choices=("BTCUSDT", "ETHUSDT"))
+    history.add_argument("--symbol", required=True, choices=PAPER_SYMBOLS)
     history.add_argument("--timeframe", default="1h", choices=("1m", "5m", "15m", "1h", "4h", "1d"))
     history.add_argument("--limit", type=int, default=200)
 
     for action in ("buy", "sell"):
         command = subparsers.add_parser(action, help=f"Create one paper {action} fill")
-        command.add_argument("--symbol", required=True, choices=("BTCUSDT", "ETHUSDT"))
+        command.add_argument("--symbol", required=True, choices=PAPER_SYMBOLS)
         command.add_argument(
             "--price",
             help="Reference price; omit to use the configured venue's public ticker",

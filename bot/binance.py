@@ -6,6 +6,7 @@ import json
 import os
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Iterator
 from urllib.parse import urlencode
 
@@ -44,6 +45,46 @@ class BinancePublicClient:
         if not payload.get("symbols"):
             raise RuntimeError(f"Binance exchange-info error: {payload}")
         return payload
+
+    def klines(
+        self, symbol: str, interval: str = "5m", limit: int = 100
+    ) -> list[dict[str, str | int]]:
+        """Return chronological public Spot candles, including close timestamps."""
+        if interval not in {"1m", "5m", "15m", "1h", "4h", "1d"}:
+            raise ValueError("unsupported Binance Spot kline interval")
+        if not 2 <= limit <= 1_000:
+            raise ValueError("kline limit must be between 2 and 1000")
+        response = requests.get(
+            f"{self.base_url}/api/v3/klines",
+            params={
+                "symbol": symbol.upper(),
+                "interval": interval,
+                "limit": limit,
+            },
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, list):
+            raise RuntimeError(f"Binance kline error: {payload}")
+        return [
+            {
+                "open_time_ms": int(row[0]),
+                "open_time": datetime.fromtimestamp(
+                    int(row[0]) / 1000, timezone.utc
+                ).isoformat(),
+                "open": str(row[1]),
+                "high": str(row[2]),
+                "low": str(row[3]),
+                "close": str(row[4]),
+                "volume": str(row[5]),
+                "close_time_ms": int(row[6]),
+                "close_time": datetime.fromtimestamp(
+                    int(row[6]) / 1000, timezone.utc
+                ).isoformat(),
+            }
+            for row in payload
+        ]
 
 
 @dataclass(frozen=True)

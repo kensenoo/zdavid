@@ -39,3 +39,38 @@ def test_public_ticker_normalizes_symbol(monkeypatch):
     result = BinancePublicClient().ticker("btcusdt")
     assert result == {"symbol": "BTCUSDT", "price": "123.45"}
     assert captured["params"] == {"symbol": "BTCUSDT"}
+
+
+def test_public_klines_preserve_close_timestamp(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [
+                [
+                    1_700_000_000_000,
+                    "100",
+                    "110",
+                    "90",
+                    "105",
+                    "12.5",
+                    1_700_000_299_999,
+                ]
+            ]
+
+    captured = {}
+
+    def fake_get(url, params, timeout):
+        captured.update({"url": url, "params": params, "timeout": timeout})
+        return Response()
+
+    monkeypatch.setattr("bot.binance.requests.get", fake_get)
+    result = BinancePublicClient().klines("btcusdt", "5m", 30)
+    assert result[0]["close"] == "105"
+    assert result[0]["close_time_ms"] == 1_700_000_299_999
+    assert captured["params"] == {
+        "symbol": "BTCUSDT",
+        "interval": "5m",
+        "limit": 30,
+    }
