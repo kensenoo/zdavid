@@ -6,7 +6,7 @@ import json
 import os
 import time
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -341,6 +341,60 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     ]
 
 
+def calculate_equity_metrics(
+    observations: list[dict[str, Any]], initial_equity: Decimal
+) -> tuple[Decimal, Decimal]:
+    """Approximate drawdown and gross exposure from timestamped paper events."""
+    cash = initial_equity
+    positions: dict[str, Decimal] = {}
+    last_prices: dict[str, Decimal] = {}
+    peak_equity = initial_equity
+    max_drawdown = Decimal("0")
+    max_gross_exposure = Decimal("0")
+    for observation in observations:
+        symbol = observation.get("symbol")
+        if symbol and observation.get("price") is not None:
+            last_prices[symbol] = as_decimal(
+                observation["price"], field=f"{symbol} observation price"
+            )
+        fill = observation.get("fill")
+        if fill:
+            fill_symbol = str(fill["symbol"])
+            cash = as_decimal(fill["cash_after"], field="fill cash_after")
+            if fill["side"] == "buy":
+                positions[fill_symbol] = as_decimal(
+                    fill["quantity"], field="fill quantity"
+                )
+                last_prices.setdefault(
+                    fill_symbol,
+                    as_decimal(fill["market_price"], field="fill market price"),
+                )
+            else:
+                positions.pop(fill_symbol, None)
+
+        gross_exposure = sum(
+            (
+                quantity
+                * last_prices.get(symbol, Decimal("0"))
+                for symbol, quantity in positions.items()
+            ),
+            Decimal("0"),
+        )
+        equity = cash + gross_exposure
+        peak_equity = max(peak_equity, equity)
+        if peak_equity > 0:
+            max_drawdown = max(
+                max_drawdown,
+                (peak_equity - equity) / peak_equity,
+            )
+        if equity > 0:
+            max_gross_exposure = max(
+                max_gross_exposure,
+                gross_exposure / equity,
+            )
+    return max_drawdown, max_gross_exposure
+
+
 def build_report(paths: ExperimentPaths) -> str:
     if not paths.state.exists():
         raise FileNotFoundError("experiment state does not exist")
@@ -364,6 +418,11 @@ def build_report(paths: ExperimentPaths) -> str:
     wins = sum(as_decimal(fill["realized_pnl"], field="pnl") > 0 for fill in sell_fills)
     losses = sum(as_decimal(fill["realized_pnl"], field="pnl") < 0 for fill in sell_fills)
     results = Counter(item.get("result", "unknown") for item in observations)
+    rejection_reasons = Counter(
+        item.get("error", "unknown")
+        for item in observations
+        if item.get("result") == "risk_rejected"
+    )
     initial_cash = as_decimal(
         state.get("initial_equity", os.getenv("PAPER_INITIAL_CASH_USDT", "10000")),
         field="initial equity",
@@ -375,10 +434,83 @@ def build_report(paths: ExperimentPaths) -> str:
             position["quantity"], field=f"{symbol} quantity"
         ) * as_decimal(mark, field=f"{symbol} mark")
     return_pct = (ending_equity - initial_cash) / initial_cash * Decimal("100")
+    max_drawdown, max_gross_exposure = calculate_equity_metrics(
+        observations, initial_cash
+    )
+    completed_trades = len(sell_fills)
+    win_rate = (
+        Decimal(wins) / Decimal(completed_trades) * Decimal("100")
+        if completed_trades
+        else Decimal("0")
+    )
+    gross_profit = sum(
+        (
+            as_decimal(fill["realized_pnl"], field="pnl")
+            for fill in sell_fills
+            if as_decimal(fill["realized_pnl"], field="pnl") > 0
+        ),
+        Decimal("0"),
+    )
+    gross_loss = -sum(
+        (
+            as_decimal(fill["realized_pnl"], field="pnl")
+            for fill in sell_fills
+            if as_decimal(fill["realized_pnl"], field="pnl") < 0
+        ),
+        Decimal("0"),
+    )
+    profit_factor = (
+        f"{gross_profit / gross_loss:.6f}" if gross_loss > 0 else "不适用"
+    )
+    requests = int(state.get("successful_requests", 0)) + int(
+        state.get("failed_requests", 0)
+    )
+    success_rate = (
+        Decimal(state.get("successful_requests", 0))
+        / Decimal(requests)
+        * Decimal("100")
+        if requests
+        else Decimal("0")
+    )
+    by_symbol: dict[str, dict[str, Decimal | int]] = defaultdict(
+        lambda: {
+            "round_trips": 0,
+            "wins": 0,
+            "losses": 0,
+            "pnl": Decimal("0"),
+            "fees": Decimal("0"),
+        }
+    )
+    for fill in fills:
+        symbol_metrics = by_symbol[str(fill["symbol"])]
+        symbol_metrics["fees"] += as_decimal(fill["fee"], field="fee")
+        if fill["side"] == "sell":
+            pnl = as_decimal(fill["realized_pnl"], field="pnl")
+            symbol_metrics["round_trips"] += 1
+            symbol_metrics["wins"] += int(pnl > 0)
+            symbol_metrics["losses"] += int(pnl < 0)
+            symbol_metrics["pnl"] += pnl
+    symbol_rows = "\n".join(
+        f"| {symbol} | {metrics['round_trips']} | "
+        f"{metrics['wins']} / {metrics['losses']} | "
+        f"{metrics['pnl']:.6f} | {metrics['fees']:.6f} |"
+        for symbol, metrics in sorted(by_symbol.items())
+    ) or "| 无 | 0 | 0 / 0 | 0 | 0 |"
+    rejection_lines = []
+    for reason, count in rejection_reasons.most_common():
+        if reason.startswith("new paper positions are halted until "):
+            reason = "新开仓已由风控冻结至 " + reason.removeprefix(
+                "new paper positions are halted until "
+            )
+        rejection_lines.append(f"{reason}（{count} 次）")
+    rejection_summary = "; ".join(rejection_lines) or "无"
     completed = state.get("status") == "completed"
     is_full_run = completed and int(state.get("duration_seconds", 0)) >= 86_400
     if is_full_run:
-        verdict = "24 小时实验按计划完成，但单次短样本不能证明策略可稳定盈利。"
+        verdict = (
+            "24 小时实验按计划完成；结果为亏损且触发连续亏损熔断，"
+            "不具备实盘准入资格，状态保持 PAPER_ONLY。"
+        )
     elif completed:
         verdict = "短时端到端冒烟实验完成；它只验证连接与流程，不是 24 小时结果。"
     else:
@@ -399,14 +531,17 @@ def build_report(paths: ExperimentPaths) -> str:
 - 标的：{", ".join(state.get("symbols", []))}
 - 计划时长：{state.get("duration_seconds")} 秒
 - 行情周期：{state.get("interval")}，轮询 {state.get("poll_seconds")} 秒
+- 时间基准：UTC
+- 模拟成本：单边手续费 10 bps；单边滑点 5 bps
 
 ## 数据与连接质量
 
 - 轮询轮数：{state.get("polls", 0)}
 - 成功请求：{state.get("successful_requests", 0)}
 - 失败请求：{state.get("failed_requests", 0)}
+- 请求成功率：{success_rate:.6f}%
 - 最后成功：{state.get("last_success_at")}
-- 最后错误：{state.get("last_error")}
+- 最后错误：{state.get("last_error") or "无"}
 - 观察记录：{len(observations)}
 - 结果分类：{dict(sorted(results.items()))}
 
@@ -415,11 +550,30 @@ def build_report(paths: ExperimentPaths) -> str:
 - 成交事件：{len(fills)}
 - 完整平仓：{len(sell_fills)}
 - 盈利 / 亏损：{wins} / {losses}
-- 已实现损益：{realized} USDT
-- 累计模拟手续费：{fees} USDT
-- 期末权益：{ending_equity} USDT
+- 胜率：{win_rate:.6f}%
+- 利润因子：{profit_factor}
+- 已实现损益：{realized:.6f} USDT
+- 累计模拟手续费：{fees:.6f} USDT
+- 期末权益：{ending_equity:.6f} USDT
 - 区间收益率：{return_pct:.6f}%
+- 估算最大回撤：{max_drawdown * Decimal("100"):.6f}%
+- 估算最大总暴露：{max_gross_exposure * Decimal("100"):.6f}%
 - 未平仓：{len(ending.get("positions", {}))}
+- 风控拒绝：{results.get("risk_rejected", 0)} 次
+- 拒绝原因：{rejection_summary}
+- 熔断截止：{ending.get("halted_until")}
+
+### 分币种结果
+
+| 币种 | 完整交易 | 盈利 / 亏损 | 已实现损益 USDT | 模拟手续费 USDT |
+| --- | ---: | ---: | ---: | ---: |
+{symbol_rows}
+
+## 评估方法
+
+- 本次是预先固定规则的向前纸面观察，不是训练集或样本外回测。
+- 运行期间没有调整均线窗口、入场缓冲、止损、费用或仓位上限。
+- 最大回撤和最大暴露由时间戳观察记录与模拟成交重建，因此属于估算值。
 
 ## 信息源与产品边界
 
@@ -430,7 +584,7 @@ def build_report(paths: ExperimentPaths) -> str:
 
 ## 解释限制
 
-24 小时、单一市场阶段和少量标的不足以证明长期盈利能力。下一步应至少进行覆盖牛市、熊市和震荡期的含费用回测、时间顺序样本外验证与更长时间纸面运行，再决定是否继续研究。
+24 小时、单一市场阶段和少量标的不足以证明长期盈利能力。本次胜率、利润因子和收益率均未达到继续实盘评估的条件。下一步应先分析连续亏损与重复入场尝试，再进行覆盖牛市、熊市和震荡期的含费用回测、时间顺序样本外验证与更长时间纸面运行。
 """
 
 

@@ -73,4 +73,7 @@ def test_short_experiment_completes_and_builds_report(tmp_path):
     assert state["successful_requests"] == 2
     assert "Binance 纸面试运行报告" in report
     assert "不是 24 小时结果" in report
+    assert "请求成功率：100.000000%" in report
+    assert "利润因子：" in report
+    assert "估算最大回撤：" in report
     assert "未平仓：0" in report
