@@ -67,6 +67,31 @@ def test_altcoin_exposure_is_capped_at_five_percent(tmp_path):
     assert position.entry_price * position.quantity <= Decimal("500")
 
 
+def test_portfolio_exposure_is_capped_at_thirty_percent(tmp_path):
+    paper = broker(tmp_path)
+    paper.buy(
+        exchange="okx",
+        symbol="BTCUSDT",
+        market_price=Decimal("100"),
+        stop_price=Decimal("98"),
+        rules=rules("BTCUSDT"),
+        alert_id="btc-entry",
+    )
+    paper.buy(
+        exchange="okx",
+        symbol="ETHUSDT",
+        market_price=Decimal("100"),
+        stop_price=Decimal("98"),
+        rules=rules("ETHUSDT"),
+        alert_id="eth-entry",
+    )
+    exposure = sum(
+        paper.last_prices[symbol] * position.quantity
+        for symbol, position in paper.positions.items()
+    )
+    assert exposure <= Decimal(paper.snapshot()["equity"]) * Decimal("0.30")
+
+
 def test_sell_includes_both_sides_of_fees_in_realized_pnl(tmp_path):
     paper = broker(tmp_path)
     opened = paper.buy(
@@ -110,8 +135,57 @@ def test_duplicate_alert_is_rejected(tmp_path):
         )
 
 
-def test_five_consecutive_losses_halt_new_entries_for_seven_days(tmp_path):
+def test_losing_symbol_cools_down_for_one_slow_window(tmp_path):
     paper = broker(tmp_path)
+    start = datetime(2026, 7, 1, tzinfo=timezone.utc)
+    paper.buy(
+        exchange="okx",
+        symbol="BTCUSDT",
+        market_price=Decimal("100"),
+        stop_price=Decimal("98"),
+        rules=rules(),
+        alert_id="entry-1",
+        timestamp=start,
+    )
+    paper.sell(
+        exchange="okx",
+        symbol="BTCUSDT",
+        market_price=Decimal("99"),
+        rules=rules(),
+        alert_id="exit-1",
+        timestamp=start + timedelta(minutes=5),
+    )
+
+    with pytest.raises(PermissionError, match="cooling down"):
+        paper.buy(
+            exchange="okx",
+            symbol="BTCUSDT",
+            market_price=Decimal("100"),
+            stop_price=Decimal("98"),
+            rules=rules(),
+            alert_id="entry-blocked",
+            timestamp=start + timedelta(minutes=100),
+        )
+
+    fill = paper.buy(
+        exchange="okx",
+        symbol="BTCUSDT",
+        market_price=Decimal("100"),
+        stop_price=Decimal("98"),
+        rules=rules(),
+        alert_id="entry-after-cooldown",
+        timestamp=start + timedelta(minutes=106),
+    )
+    assert fill.side == "buy"
+
+
+def test_five_consecutive_losses_halt_new_entries_for_seven_days(tmp_path):
+    paper = PaperBroker(
+        state_path=tmp_path / "state.json",
+        ledger_path=tmp_path / "ledger.jsonl",
+        initial_cash=Decimal("10000"),
+        loss_cooldown_minutes=0,
+    )
     start = datetime(2026, 7, 1, tzinfo=timezone.utc)
     for index in range(5):
         paper.buy(

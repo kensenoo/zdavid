@@ -112,18 +112,26 @@ class PaperBroker:
         fee_bps: Decimal = Decimal("10"),
         slippage_bps: Decimal = Decimal("5"),
         max_loss_per_trade_pct: Decimal = Decimal("0.01"),
+        max_total_exposure_pct: Decimal = Decimal("0.30"),
         max_monthly_drawdown_pct: Decimal = Decimal("0.10"),
         max_consecutive_losses: int = 5,
+        loss_cooldown_minutes: int = 100,
     ) -> None:
         if initial_cash <= ZERO:
             raise ValueError("initial cash must be positive")
+        if not ZERO < max_total_exposure_pct <= ONE:
+            raise ValueError("max_total_exposure_pct must be between 0 and 1")
+        if loss_cooldown_minutes < 0:
+            raise ValueError("loss_cooldown_minutes cannot be negative")
         self.state_path = Path(state_path)
         self.ledger_path = Path(ledger_path)
         self.fee_rate = fee_bps / Decimal("10000")
         self.slippage_rate = slippage_bps / Decimal("10000")
         self.max_loss_per_trade_pct = max_loss_per_trade_pct
+        self.max_total_exposure_pct = max_total_exposure_pct
         self.max_monthly_drawdown_pct = max_monthly_drawdown_pct
         self.max_consecutive_losses = max_consecutive_losses
+        self.loss_cooldown = timedelta(minutes=loss_cooldown_minutes)
         self._lock = threading.RLock()
 
         self.cash = initial_cash
@@ -131,6 +139,7 @@ class PaperBroker:
         self.last_prices: dict[str, Decimal] = {}
         self.consecutive_losses = 0
         self.halted_until: str | None = None
+        self.symbol_cooldowns: dict[str, str] = {}
         now = utc_now()
         self.month_key = now.strftime("%Y-%m")
         self.month_start_equity = initial_cash
@@ -153,6 +162,10 @@ class PaperBroker:
         }
         self.consecutive_losses = int(payload.get("consecutive_losses", 0))
         self.halted_until = payload.get("halted_until")
+        self.symbol_cooldowns = {
+            str(symbol): str(until)
+            for symbol, until in payload.get("symbol_cooldowns", {}).items()
+        }
         self.month_key = str(payload["month_key"])
         self.month_start_equity = as_decimal(
             payload["month_start_equity"], field="month_start_equity"
@@ -176,6 +189,7 @@ class PaperBroker:
             },
             "consecutive_losses": self.consecutive_losses,
             "halted_until": self.halted_until,
+            "symbol_cooldowns": self.symbol_cooldowns,
             "month_key": self.month_key,
             "month_start_equity": str(self.month_start_equity),
             "processed_alert_ids": self.processed_alert_ids[-1000:],
@@ -204,6 +218,23 @@ class PaperBroker:
             mark = self.last_prices.get(symbol, position.entry_price)
             value += position.quantity * mark
         return value
+
+    def _gross_exposure(self) -> Decimal:
+        return sum(
+            position.quantity * self.last_prices.get(symbol, position.entry_price)
+            for symbol, position in self.positions.items()
+        )
+
+    def _check_symbol_cooldown(self, symbol: str, timestamp: datetime) -> None:
+        cooldown = self.symbol_cooldowns.get(symbol)
+        if not cooldown:
+            return
+        cooldown_until = datetime.fromisoformat(cooldown)
+        if timestamp < cooldown_until:
+            raise PermissionError(
+                f"new {symbol} paper positions are cooling down until {cooldown}"
+            )
+        del self.symbol_cooldowns[symbol]
 
     def _roll_month(self, timestamp: datetime) -> None:
         month_key = timestamp.strftime("%Y-%m")
@@ -249,6 +280,11 @@ class PaperBroker:
                 },
                 "consecutive_losses": self.consecutive_losses,
                 "halted_until": self.halted_until,
+                "symbol_cooldowns": dict(self.symbol_cooldowns),
+                "max_total_exposure_pct": str(self.max_total_exposure_pct),
+                "loss_cooldown_minutes": int(
+                    self.loss_cooldown.total_seconds() // 60
+                ),
                 "month_start_equity": str(self.month_start_equity),
             }
 
@@ -281,11 +317,20 @@ class PaperBroker:
                 raise ValueError("buy stop price must be positive and below market price")
             self.last_prices[normalized] = price
             self._halt_if_needed(timestamp)
+            self._check_symbol_cooldown(normalized, timestamp)
 
             fill_price = price * (ONE + self.slippage_rate)
             equity = self._equity()
             risk_budget = equity * self.max_loss_per_trade_pct
+            remaining_portfolio_exposure = (
+                equity * self.max_total_exposure_pct - self._gross_exposure()
+            )
+            if remaining_portfolio_exposure <= ZERO:
+                raise PermissionError("portfolio paper exposure limit reached")
             exposure_budget = equity * SUPPORTED_EXPOSURE_CAPS[normalized]
+            entry_cost_per_unit = (
+                fill_price - price + fill_price * self.fee_rate
+            )
             per_unit_risk = (
                 fill_price
                 - stop
@@ -297,9 +342,17 @@ class PaperBroker:
 
             risk_quantity = risk_budget / per_unit_risk
             exposure_quantity = exposure_budget / fill_price
+            portfolio_quantity = remaining_portfolio_exposure / (
+                price + self.max_total_exposure_pct * entry_cost_per_unit
+            )
             cash_quantity = self.cash / (fill_price * (ONE + self.fee_rate))
             quantity = rules.round_quantity(
-                min(risk_quantity, exposure_quantity, cash_quantity)
+                min(
+                    risk_quantity,
+                    exposure_quantity,
+                    portfolio_quantity,
+                    cash_quantity,
+                )
             )
             rules.validate_market_order(quantity, fill_price)
 
@@ -379,6 +432,10 @@ class PaperBroker:
             self.consecutive_losses = (
                 self.consecutive_losses + 1 if realized_pnl < ZERO else 0
             )
+            if realized_pnl < ZERO:
+                self.symbol_cooldowns[normalized] = (
+                    timestamp + self.loss_cooldown
+                ).isoformat()
             self.processed_alert_ids.append(alert_id)
             self._roll_month(timestamp)
 

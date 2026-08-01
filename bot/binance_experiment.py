@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 from bot.binance import BinancePublicClient
 from bot.market_rules import as_decimal
 from bot.paper_engine import PaperEngineConfig, PaperTradingEngine
-from bot.strategy import closed_candles, moving_average_decision
+from bot.strategy import closed_candles, entry_market_quality, moving_average_decision
 from bot.tradingview import TradingViewSignal
 
 
@@ -127,6 +127,7 @@ class BinancePaperExperiment:
                     initial_cash=paper_config.initial_cash,
                     fee_bps=paper_config.fee_bps,
                     slippage_bps=paper_config.slippage_bps,
+                    max_total_exposure_pct=paper_config.max_total_exposure_pct,
                 ),
             )
         self.engine = engine
@@ -154,6 +155,47 @@ class BinancePaperExperiment:
             "last_success_at": None,
             "last_error": None,
             "last_processed_bars": {},
+            "strategy": {
+                "name": "cost_aware_confirmed_sma_v2",
+                "fast_window": 5,
+                "slow_window": 20,
+                "confirmation_bars": 3,
+                "entry_buffer": "0.001",
+                "minimum_edge_buffer": "0.001",
+                "required_strength": str(
+                    max(
+                        Decimal("0.001"),
+                        Decimal("2")
+                        * (
+                            self.engine.broker.fee_rate
+                            + self.engine.broker.slippage_rate
+                        )
+                        + Decimal("0.001"),
+                    )
+                ),
+                "fee_bps": str(
+                    self.engine.broker.fee_rate * Decimal("10000")
+                ),
+                "slippage_bps": str(
+                    self.engine.broker.slippage_rate * Decimal("10000")
+                ),
+                "round_trip_cost": str(
+                    Decimal("2")
+                    * (
+                        self.engine.broker.fee_rate
+                        + self.engine.broker.slippage_rate
+                    )
+                ),
+                "max_spread_bps": str(
+                    self.engine.broker.slippage_rate * Decimal("10000")
+                ),
+                "loss_cooldown_minutes": int(
+                    self.engine.broker.loss_cooldown.total_seconds() // 60
+                ),
+                "max_total_exposure_pct": str(
+                    self.engine.broker.max_total_exposure_pct
+                ),
+            },
             "source_policy": {
                 "binance_spot_market_data": "enabled_public_api",
                 "binance_square": "observe_only_no_public_read_api",
@@ -200,6 +242,11 @@ class BinancePaperExperiment:
         decision = moving_average_decision(
             candles,
             in_position=symbol in self.engine.broker.positions,
+            round_trip_cost=Decimal("2")
+            * (
+                self.engine.broker.fee_rate
+                + self.engine.broker.slippage_rate
+            ),
         )
         position = self.engine.broker.positions.get(symbol)
         action = (
@@ -217,6 +264,9 @@ class BinancePaperExperiment:
             "price": str(decision.price),
             "fast_sma": str(decision.fast_sma),
             "slow_sma": str(decision.slow_sma),
+            "signal_strength": str(decision.signal_strength),
+            "required_strength": str(decision.required_strength),
+            "strategy_reason": decision.reason,
             "decision": action,
             "result": "duplicate_bar_skipped"
             if previous_bar == decision.bar_close_time_ms
@@ -227,6 +277,29 @@ class BinancePaperExperiment:
             return
 
         state["last_processed_bars"][symbol] = decision.bar_close_time_ms
+        if action == "buy":
+            book = self.client.book_ticker(symbol)
+            state["successful_requests"] += 1
+            state["last_success_at"] = now.isoformat()
+            quality = entry_market_quality(
+                bid=as_decimal(book["bid_price"], field="book bid"),
+                ask=as_decimal(book["ask_price"], field="book ask"),
+                max_spread_bps=self.engine.broker.slippage_rate
+                * Decimal("10000"),
+            )
+            event.update(
+                {
+                    "bid_price": book["bid_price"],
+                    "ask_price": book["ask_price"],
+                    "spread_bps": str(quality.spread_bps),
+                    "market_quality_reason": quality.reason,
+                }
+            )
+            if not quality.allowed:
+                event["decision"] = "observe"
+                event["result"] = "observed"
+                self._record_observation(event)
+                return
         if action in {"buy", "sell"}:
             signal = TradingViewSignal(
                 action=action,
@@ -502,19 +575,24 @@ def build_report(paths: ExperimentPaths) -> str:
             reason = "新开仓已由风控冻结至 " + reason.removeprefix(
                 "new paper positions are halted until "
             )
+        elif " paper positions are cooling down until " in reason:
+            reason = "亏损币种仍在冷却期：" + reason
         rejection_lines.append(f"{reason}（{count} 次）")
     rejection_summary = "; ".join(rejection_lines) or "无"
     completed = state.get("status") == "completed"
     is_full_run = completed and int(state.get("duration_seconds", 0)) >= 86_400
     if is_full_run:
         verdict = (
-            "24 小时实验按计划完成；结果为亏损且触发连续亏损熔断，"
+            "24 小时实验按计划完成；结果为亏损或触发风控，"
             "不具备实盘准入资格，状态保持 PAPER_ONLY。"
+            if realized < 0 or ending.get("halted_until")
+            else "24 小时实验按计划完成；即使结果为正，单次短样本仍不足以进入实盘评估，状态保持 PAPER_ONLY。"
         )
     elif completed:
         verdict = "短时端到端冒烟实验完成；它只验证连接与流程，不是 24 小时结果。"
     else:
         verdict = "实验尚未完成，当前数据只能用于运行状态检查。"
+    strategy = state.get("strategy", {})
     return f"""# Binance 纸面试运行报告
 
 > 本报告只记录公开行情驱动的模拟结果，不是投资建议，不包含真实订单。
@@ -532,7 +610,11 @@ def build_report(paths: ExperimentPaths) -> str:
 - 计划时长：{state.get("duration_seconds")} 秒
 - 行情周期：{state.get("interval")}，轮询 {state.get("poll_seconds")} 秒
 - 时间基准：UTC
-- 模拟成本：单边手续费 10 bps；单边滑点 5 bps
+- 策略版本：{strategy.get("name", "legacy_sma_v1")}
+- 趋势确认：{strategy.get("confirmation_bars", 1)} 根已收盘 K 线
+- 最低信号优势：{strategy.get("required_strength", strategy.get("entry_buffer", "0.001"))}
+- 模拟成本：单边手续费 {strategy.get("fee_bps", "10")} bps；单边滑点 {strategy.get("slippage_bps", "5")} bps
+- 最大实时价差：{strategy.get("max_spread_bps", "未记录")} bps
 
 ## 数据与连接质量
 
@@ -584,7 +666,7 @@ def build_report(paths: ExperimentPaths) -> str:
 
 ## 解释限制
 
-24 小时、单一市场阶段和少量标的不足以证明长期盈利能力。本次胜率、利润因子和收益率均未达到继续实盘评估的条件。下一步应先分析连续亏损与重复入场尝试，再进行覆盖牛市、熊市和震荡期的含费用回测、时间顺序样本外验证与更长时间纸面运行。
+24 小时、单一市场阶段和少量标的不足以证明长期盈利能力。无论本轮结果正负，下一步都必须进行覆盖牛市、熊市和震荡期的含费用回测、时间顺序样本外验证与更长时间纸面运行。
 """
 
 

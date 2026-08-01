@@ -159,7 +159,7 @@ python -m bot.binance_experiment report \
   --output docs/Binance-24小时纸面试运行结果.md
 ```
 
-实验只使用已经收盘的 5 分钟 K 线，每根 K 线只处理一次。默认观察 `BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT`，使用 5/20 均线趋势、0.1% 入场缓冲和 2% 保护止损。它计入模拟手续费与滑点，但 24 小时结果仍不足以证明长期盈利。
+实验只使用已经收盘的 5 分钟 K 线，每根 K 线只处理一次。默认观察 `BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT`，使用成本感知的 5/20 均线趋势：连续 3 根确认、信号优势覆盖双边手续费和滑点后再留 0.1%、实时最优买卖价差不得超过模拟滑点、亏损币种冷却 100 分钟、组合名义暴露不超过 30%，并保留 2% 保护止损。它仍是探索性模拟策略，不代表长期盈利。
 
 ## 产品支持边界
 
@@ -201,6 +201,7 @@ python -m bot.binance_experiment report \
 | `PAPER_EXECUTION_EXCHANGE` | `okx` | 模拟撮合的规则与行情来源：`okx` 或 `binance` |
 | `PAPER_INITIAL_CASH_USDT` | `10000` | 首次创建模拟账户时的现金 |
 | `PAPER_SLIPPAGE_BPS` | `5` | 单边模拟滑点，单位为基点 |
+| `PAPER_MAX_TOTAL_EXPOSURE_PCT` | `0.30` | 全部模拟持仓的组合名义暴露上限 |
 | `TELEGRAM_ENABLED` | `false` | 发送 Telegram 模拟提醒 |
 
 ## 使用场景

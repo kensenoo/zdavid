@@ -25,6 +25,13 @@ class FakeClient:
     def ticker(self, symbol):
         return {"symbol": symbol, "price": "131"}
 
+    def book_ticker(self, symbol):
+        return {
+            "symbol": symbol,
+            "bid_price": "130.99",
+            "ask_price": "131.01",
+        }
+
 
 def test_short_experiment_completes_and_builds_report(tmp_path):
     paths = ExperimentPaths.under(tmp_path / "run")
@@ -70,7 +77,7 @@ def test_short_experiment_completes_and_builds_report(tmp_path):
     report = build_report(paths)
 
     assert state["status"] == "completed"
-    assert state["successful_requests"] == 2
+    assert state["successful_requests"] == 3
     assert "Binance 纸面试运行报告" in report
     assert "不是 24 小时结果" in report
     assert "请求成功率：100.000000%" in report

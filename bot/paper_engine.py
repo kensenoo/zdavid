@@ -37,6 +37,7 @@ class PaperEngineConfig:
     initial_cash: Decimal
     fee_bps: Decimal
     slippage_bps: Decimal
+    max_total_exposure_pct: Decimal
 
     @classmethod
     def from_env(cls) -> "PaperEngineConfig":
@@ -65,6 +66,10 @@ class PaperEngineConfig:
             slippage_bps=as_decimal(
                 os.getenv("PAPER_SLIPPAGE_BPS", "5"),
                 field="PAPER_SLIPPAGE_BPS",
+            ),
+            max_total_exposure_pct=as_decimal(
+                os.getenv("PAPER_MAX_TOTAL_EXPOSURE_PCT", "0.30"),
+                field="PAPER_MAX_TOTAL_EXPOSURE_PCT",
             ),
         )
 
@@ -151,6 +156,7 @@ def build_paper_engine_from_env() -> PaperTradingEngine:
         initial_cash=config.initial_cash,
         fee_bps=config.fee_bps,
         slippage_bps=config.slippage_bps,
+        max_total_exposure_pct=config.max_total_exposure_pct,
     )
     return PaperTradingEngine(
         exchange=config.exchange,

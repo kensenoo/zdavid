@@ -41,6 +41,34 @@ def test_public_ticker_normalizes_symbol(monkeypatch):
     assert captured["params"] == {"symbol": "BTCUSDT"}
 
 
+def test_public_book_ticker_returns_best_bid_and_ask(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "symbol": "BTCUSDT",
+                "bidPrice": "100.00",
+                "askPrice": "100.01",
+            }
+
+    captured = {}
+
+    def fake_get(url, params, timeout):
+        captured.update({"url": url, "params": params, "timeout": timeout})
+        return Response()
+
+    monkeypatch.setattr("bot.binance.requests.get", fake_get)
+    result = BinancePublicClient().book_ticker("btcusdt")
+    assert result == {
+        "symbol": "BTCUSDT",
+        "bid_price": "100.00",
+        "ask_price": "100.01",
+    }
+    assert captured["url"].endswith("/api/v3/ticker/bookTicker")
+
+
 def test_public_klines_preserve_close_timestamp(monkeypatch):
     class Response:
         def raise_for_status(self):

@@ -32,6 +32,24 @@ class BinancePublicClient:
             raise RuntimeError(f"Binance market data error: {payload}")
         return {"symbol": payload["symbol"], "price": payload["price"]}
 
+    def book_ticker(self, symbol: str) -> dict[str, str]:
+        """Return the public best bid and ask for a Spot symbol."""
+        normalized = symbol.upper()
+        response = requests.get(
+            f"{self.base_url}/api/v3/ticker/bookTicker",
+            params={"symbol": normalized},
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if "bidPrice" not in payload or "askPrice" not in payload:
+            raise RuntimeError(f"Binance book-ticker error: {payload}")
+        return {
+            "symbol": payload["symbol"],
+            "bid_price": str(payload["bidPrice"]),
+            "ask_price": str(payload["askPrice"]),
+        }
+
     def exchange_info(self, symbol: str) -> dict:
         """Return current public spot filters for one symbol."""
         normalized = symbol.upper()
