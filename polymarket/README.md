@@ -56,6 +56,8 @@ python -m unittest discover -s tests -v
 - **V1.4:** research-only probability-gap strategy contract; no order or sizing methods exist.
 - **V1.7:** reusable paper-trading risk gate with hard per-order and aggregate-exposure limits.
 - **V1.6:** reproducible local-snapshot replay with explicitly mark-to-market-only metrics.
+- **V1.8:** named multi-strategy registry that combines research candidates while keeping execution separate.
+- **V1.9:** a read-only research framework joining market data, scanning, and multi-strategy evaluation into one auditable run.
 
 Run a local-history replay after at least two snapshots have been recorded:
 
