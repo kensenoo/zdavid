@@ -65,6 +65,14 @@ polymarket-backtest MARKET_ID Yes --stake 100
 
 This experiment deliberately excludes fees, spread, slippage, fill modelling, and settlement. It is research evidence, not a performance claim.
 
+Paper orders are local SQLite records only and must pass hard risk limits before they are stored. The explicit confirmation flag prevents accidental writes:
+
+```powershell
+polymarket-paper MARKET_ID Yes --shares 10 --price 0.40 --max-order-cost 10 --max-total-cost 100 --confirm-paper-order
+```
+
+This command cannot submit any external order.
+
 ## Disclaimer
 
 This project is engineering and research documentation, not investment advice or a promise of profitability. Confirm platform terms and applicable law before any deployment.
