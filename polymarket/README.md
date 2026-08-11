@@ -58,6 +58,13 @@ python -m unittest discover -s tests -v
 - **V1.6:** reproducible local-snapshot replay with explicitly mark-to-market-only metrics.
 - **V1.8:** named multi-strategy registry that combines research candidates while keeping execution separate.
 - **V1.9:** a read-only research framework joining market data, scanning, and multi-strategy evaluation into one auditable run.
+- **V2.0:** fair-probability estimates, calibration diagnostics, and append-only local audit events for Alpha research.
+- **V2.7 / V2.9:** explicit strategy lifecycle and portfolio-level paper exposure controls.
+- **V3.4:** Shadow decisions that can be compared with outcomes but never execute.
+
+## Product safety boundary
+
+The available runtime modes are `research`, `paper`, and `shadow`. `live` is intentionally rejected by the product and has no configuration, credential, order-routing, or activation path. This makes the delivered system a research, simulation, and shadow-observation product—not an autonomous real-money trading bot.
 
 Run a local-history replay after at least two snapshots have been recorded:
 
