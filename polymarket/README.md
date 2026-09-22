@@ -55,6 +55,32 @@ python -m unittest discover -s tests -v
 - **V1.3:** local-only simulated cash ledger, available as a library module.
 - **V1.4:** research-only probability-gap strategy contract; no order or sizing methods exist.
 - **V1.7:** reusable paper-trading risk gate with hard per-order and aggregate-exposure limits.
+- **V1.6:** reproducible local-snapshot replay with explicitly mark-to-market-only metrics.
+- **V1.8:** named multi-strategy registry that combines research candidates while keeping execution separate.
+- **V1.9:** a read-only research framework joining market data, scanning, and multi-strategy evaluation into one auditable run.
+- **V2.0:** fair-probability estimates, calibration diagnostics, and append-only local audit events for Alpha research.
+- **V2.7 / V2.9:** explicit strategy lifecycle and portfolio-level paper exposure controls.
+- **V3.4:** Shadow decisions that can be compared with outcomes but never execute.
+
+## Product safety boundary
+
+The available runtime modes are `research`, `paper`, and `shadow`. `live` is intentionally rejected by the product and has no configuration, credential, order-routing, or activation path. This makes the delivered system a research, simulation, and shadow-observation product—not an autonomous real-money trading bot.
+
+Run a local-history replay after at least two snapshots have been recorded:
+
+```powershell
+polymarket-backtest MARKET_ID Yes --stake 100
+```
+
+This experiment deliberately excludes fees, spread, slippage, fill modelling, and settlement. It is research evidence, not a performance claim.
+
+Paper orders are local SQLite records only and must pass hard risk limits before they are stored. The explicit confirmation flag prevents accidental writes:
+
+```powershell
+polymarket-paper MARKET_ID Yes --shares 10 --price 0.40 --max-order-cost 10 --max-total-cost 100 --confirm-paper-order
+```
+
+This command cannot submit any external order.
 
 ## Disclaimer
 

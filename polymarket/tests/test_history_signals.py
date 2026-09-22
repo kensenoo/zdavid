@@ -28,3 +28,10 @@ class HistoryAndSignalsTests(unittest.TestCase):
             store = SnapshotStore(Path(directory) / "snapshots.sqlite")
             store.record([market(0.40)], observed_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
             self.assertEqual(observe_price_changes([market(0.405)], store, before="2026-01-02T00:00:00+00:00", minimum_absolute_change=0.01), [])
+
+    def test_returns_chronological_price_history(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = SnapshotStore(Path(directory) / "snapshots.sqlite")
+            store.record([market(0.50)], observed_at=datetime(2026, 1, 2, tzinfo=timezone.utc))
+            store.record([market(0.40)], observed_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+            self.assertEqual(store.price_history("m1", "Yes"), [("2026-01-01T00:00:00+00:00", 0.4), ("2026-01-02T00:00:00+00:00", 0.5)])

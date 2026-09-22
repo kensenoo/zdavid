@@ -59,5 +59,17 @@ class SnapshotStore:
             ).fetchone()
         return float(row[0]) if row and row[0] is not None else None
 
+    def price_history(self, market_id: str, outcome_name: str) -> list[tuple[str, float]]:
+        """Return chronological local observations for a single market outcome."""
+        self.initialize()
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                """SELECT observed_at, outcome_price FROM market_snapshots
+                   WHERE market_id = ? AND outcome_name = ? AND outcome_price IS NOT NULL
+                   ORDER BY observed_at ASC""",
+                (market_id, outcome_name),
+            ).fetchall()
+        return [(str(observed_at), float(price)) for observed_at, price in rows]
+
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.database_path)

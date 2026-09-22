@@ -1,0 +1,7 @@
+# Copy to runtime.toml for local use. No wallet or exchange credentials belong here.
+mode = "research"
+snapshot_db = "data/market_snapshots.sqlite"
+paper_db = "data/paper_trading.sqlite"
+audit_db = "data/audit.sqlite"
+
+# The application deliberately has no live mode configuration.
